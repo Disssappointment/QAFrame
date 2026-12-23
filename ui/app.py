@@ -211,7 +211,7 @@ class QAStudioApp(tk.Tk):
         super().__init__()
         self.title(APP_TITLE)
         self.geometry("1260x780")
-        self.minsize(560, 480)
+        self.minsize(460, 480)
         self.configure(bg=CHROME["bg"])
 
         ico = resource_path("assets/icon.ico")
@@ -409,20 +409,28 @@ class QAStudioApp(tk.Tk):
         w = int(getattr(event, "width", 0))
         if w <= 100:
             return
-        want_compact = w < 860
-        if want_compact == self._nav_compact:
-            return
-        self._nav_compact = want_compact
-        if want_compact:
-            self.omnibar_inline.pack_forget()
-            self.nav_sep.pack_forget()
-            self.omnibar_subrow.pack(fill="x", side="top", before=self.nav_bottom_border)
-            self.help_btn.configure(text="❓")
-        else:
-            self.omnibar_subrow.pack_forget()
-            self.nav_sep.pack(side="left", padx=6, pady=2, after=self.btn_redo)
-            self.omnibar_inline.pack(side="left", fill="x", expand=True, padx=(2, 10), after=self.nav_sep)
-            self.help_btn.configure(text="❓ Справка")
+        want_compact = w < 1040
+        want_ultra = w < 560
+        if want_compact != self._nav_compact:
+            self._nav_compact = want_compact
+            if want_compact:
+                self.omnibar_inline.pack_forget()
+                self.nav_sep.pack_forget()
+                self.omnibar_subrow.pack(fill="x", side="top", before=self.nav_bottom_border)
+                self.help_btn.configure(text="❓")
+            else:
+                self.omnibar_subrow.pack_forget()
+                self.nav_sep.pack(side="left", padx=6, pady=2, after=self.btn_redo)
+                self.omnibar_inline.pack(side="left", fill="x", expand=True, padx=(2, 10), after=self.nav_sep)
+                self.help_btn.configure(text="❓ Справка")
+        if want_ultra != getattr(self, "_nav_ultra", False):
+            self._nav_ultra = want_ultra
+            pad_x = 6 if want_ultra else 10
+            for btn in (self.btn_open, self.btn_save, self.btn_export, self.help_btn):
+                btn.configure(padx=pad_x)
+            self.btn_undo.configure(padx=6 if want_ultra else 9)
+            self.btn_redo.configure(padx=6 if want_ultra else 9)
+            self.zoom_btn.configure(padx=6 if want_ultra else 9)
 
     def _on_plain_wheel(self, event: tk.Event) -> None:
         if event.state & 0x0004:
