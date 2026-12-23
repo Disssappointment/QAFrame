@@ -3,20 +3,20 @@
 ; while preserving user session.json.
 
 #define MyAppName "QAFrame"
-#define MyAppVersion "2.4.0"
+#define MyAppVersion "3.0.0"
 #define MyAppPublisher "QAFrame"
-#define MyAppExeName "QATestDesignStudio.exe"
+#define MyAppExeName "QAFrame.exe"
 
 [Setup]
 AppId={{9A3E5F1B-72D4-4C80-B912-6E4F82A1C7D5}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\QATestDesignStudio
+DefaultDirName={localappdata}\QAFrame
 DefaultGroupName={#MyAppName}
 PrivilegesRequired=lowest
 OutputDir=..\dist_installer
-OutputBaseFilename=QATestDesignStudio_Setup
+OutputBaseFilename=QAFrame_Setup
 SetupIconFile=..\assets\icon.ico
 Compression=lzma2
 SolidCompression=yes
@@ -69,6 +69,7 @@ begin
   { Stop running instances of v1 and v2 }
   Exec('taskkill.exe', '/F /IM DecisionTableQA.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/F /IM QATestDesignStudio.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/F /IM QAFrame.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
   { Run registered uninstallers for v1 and previous v2 }
   RunSilentUninstall('{7E8C9F2A-3D4B-4E91-9A2F-81B64D19E3C1}_is1');

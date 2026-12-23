@@ -6,7 +6,7 @@ $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RootDir
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  QA Test Design Studio v2.1 - Автосборка и обновление ПО" -ForegroundColor Cyan
+Write-Host "  QAFrame v3.0 - Автосборка и обновление ПО" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -20,7 +20,7 @@ function Remove-OldVersions {
     Write-Host "Удаление предыдущих версий ПО (с сохранением session.json)..." -ForegroundColor Yellow
 
     # Stop running old/current instances
-    foreach ($procName in @("DecisionTableQA", "QATestDesignStudio")) {
+    foreach ($procName in @("DecisionTableQA", "QATestDesignStudio", "QAFrame")) {
         Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 
@@ -65,7 +65,7 @@ function Remove-OldVersions {
     if (Test-Path $OldMenu) { Remove-Item -Recurse -Force $OldMenu -ErrorAction SilentlyContinue }
 
     # Clean old program files in v2 install folder
-    $InstallDir = Join-Path $env:LOCALAPPDATA "QATestDesignStudio"
+    $InstallDir = Join-Path $env:LOCALAPPDATA "QAFrame"
     if (Test-Path $InstallDir) {
         Get-ChildItem $InstallDir -Exclude "session.json" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
@@ -129,19 +129,52 @@ Write-Host "[2/6] Подготовка окружения и установка 
 $VenvDir = Join-Path $RootDir ".venv"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $VenvPyInstaller = Join-Path $VenvDir "Scripts\pyinstaller.exe"
-if (-not (Test-Path $VenvPython)) { & $PythonExe -m venv $VenvDir }
+
+# Auto-remove stale/moved .venv (e.g., if folder was renamed from QATestDesignStudio to QAFrame)
+$NeedRecreateVenv = -not (Test-Path $VenvPython)
+if (-not $NeedRecreateVenv) {
+    try {
+        $checkCfg = Join-Path $VenvDir "pyvenv.cfg"
+        if (Test-Path $checkCfg) {
+            $cfgText = Get-Content $checkCfg -Raw -ErrorAction SilentlyContinue
+            if ($cfgText -and ($cfgText -match "QATestDesignStudio")) {
+                $NeedRecreateVenv = $true
+            }
+        }
+        if (-not $NeedRecreateVenv -and (Test-Path $VenvPyInstaller)) {
+            $null = & $VenvPyInstaller --version 2>&1
+            if ($LASTEXITCODE -ne 0) { $NeedRecreateVenv = $true }
+        }
+    } catch {
+        $NeedRecreateVenv = $true
+    }
+}
+if ($NeedRecreateVenv) {
+    if (Test-Path $VenvDir) {
+        Write-Host "Обнаружено старое окружение .venv — пересоздаём автоматически..." -ForegroundColor Yellow
+        Remove-Item -Recurse -Force $VenvDir -ErrorAction SilentlyContinue
+    }
+    & $PythonExe -m venv $VenvDir
+}
+
+# Remove stale build artifacts from old folder names
+foreach ($stale in @("build", "dist", "dist_installer", "QATestDesignStudio.spec")) {
+    $sp = Join-Path $RootDir $stale
+    if (Test-Path $sp) { Remove-Item -Recurse -Force $sp -ErrorAction SilentlyContinue }
+}
+
 & $VenvPython -m pip install --upgrade pip --quiet
 & $VenvPython -m pip install -r (Join-Path $RootDir "requirements.txt") --quiet
 
-Write-Host "[3/6] Сборка автономного QATestDesignStudio.exe..." -ForegroundColor Yellow
-& $VenvPyInstaller --noconfirm --clean --onefile --windowed --name "QATestDesignStudio" --icon (Join-Path $RootDir "assets\icon.ico") --add-data "assets;assets" (Join-Path $RootDir "main.py")
-$BuiltExe = Join-Path $RootDir "dist\QATestDesignStudio.exe"
+Write-Host "[3/6] Сборка автономного QAFrame.exe..." -ForegroundColor Yellow
+& $VenvPython -m PyInstaller --noconfirm --clean --onefile --windowed --name "QAFrame" --icon (Join-Path $RootDir "assets\icon.ico") --add-data "assets;assets" (Join-Path $RootDir "main.py")
+$BuiltExe = Join-Path $RootDir "dist\QAFrame.exe"
 if (-not (Test-Path $BuiltExe)) {
-    Write-Host "[ОШИБКА] Не удалось собрать QATestDesignStudio.exe." -ForegroundColor Red
+    Write-Host "[ОШИБКА] Не удалось собрать QAFrame.exe." -ForegroundColor Red
     exit 1
 }
 
-Write-Host "[4/6] Сборка автоустановщика QATestDesignStudio_Setup.exe..." -ForegroundColor Yellow
+Write-Host "[4/6] Сборка автоустановщика QAFrame_Setup.exe..." -ForegroundColor Yellow
 $ISCC = Find-ISCC
 if (-not $ISCC) {
     $winget = Get-Command winget -ErrorAction SilentlyContinue
@@ -155,7 +188,7 @@ if (-not $ISCC) {
 Write-Host "[5/6] Удаление старых версий..." -ForegroundColor Yellow
 Remove-OldVersions
 
-$SetupExe = Join-Path $RootDir "dist_installer\QATestDesignStudio_Setup.exe"
+$SetupExe = Join-Path $RootDir "dist_installer\QAFrame_Setup.exe"
 if ($ISCC) {
     & $ISCC (Join-Path $RootDir "installer\QAStudio.iss")
     if ($LASTEXITCODE -eq 0 -and (Test-Path $SetupExe)) {
@@ -166,15 +199,15 @@ if ($ISCC) {
     }
 }
 
-Write-Host "[6/6] Прямая установка QATestDesignStudio.exe..." -ForegroundColor Yellow
-$InstallDir = Join-Path $env:LOCALAPPDATA "QATestDesignStudio"
+Write-Host "[6/6] Прямая установка QAFrame.exe..." -ForegroundColor Yellow
+$InstallDir = Join-Path $env:LOCALAPPDATA "QAFrame"
 $InstallAssets = Join-Path $InstallDir "assets"
 New-Item -ItemType Directory -Force -Path $InstallAssets | Out-Null
-Copy-Item -Force $BuiltExe (Join-Path $InstallDir "QATestDesignStudio.exe")
+Copy-Item -Force $BuiltExe (Join-Path $InstallDir "QAFrame.exe")
 Copy-Item -Force (Join-Path $RootDir "assets\icon.ico") (Join-Path $InstallAssets "icon.ico")
 
-$InstalledExe = Join-Path $InstallDir "QATestDesignStudio.exe"
-$DesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "QA Test Design Studio.lnk"
+$InstalledExe = Join-Path $InstallDir "QAFrame.exe"
+$DesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "QAFrame.lnk"
 $WshShell = New-Object -ComObject WScript.Shell
 $Shortcut = $WshShell.CreateShortcut($DesktopLink)
 $Shortcut.TargetPath = $InstalledExe

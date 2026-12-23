@@ -24,6 +24,7 @@ from typing import Any
 from models.decision_table import DecisionTable
 from models.ep_bva import EPBVATable
 from models.pairwise import PairwiseTable
+from models.test_cases import TestCaseSuite
 from models.workspace_io import (
     FileReferenceTracker,
     TabModel,
@@ -33,6 +34,7 @@ from models.workspace_io import (
     load_session_with_paths,
     load_workspace_json,
     save_session,
+    sanitize_filename_stem,
     save_workspace_json,
     serialize_tab,
 )
@@ -41,6 +43,7 @@ from ui.decision_tab import DecisionTableTabView
 from ui.ep_bva_tab import EPBVATabView
 from ui.new_tab_view import NewTabView
 from ui.pairwise_tab import PairwiseTabView
+from ui.test_cases_tab import TestCasesTabView
 from ui.theme import (
     CHROME,
     TECHNIQUE_META,
@@ -50,7 +53,7 @@ from ui.theme import (
 )
 
 APP_TITLE = "QAFrame"
-APP_VERSION = "2.4.0"
+APP_VERSION = "3.0.0"
 
 
 def model_snapshot(model: TabModel | None) -> str:
@@ -81,6 +84,8 @@ def _build_view_for_model(
         return DecisionTableTabView(parent, model, on_title_changed=on_title_changed, zoom=zoom)
     if isinstance(model, EPBVATable):
         return EPBVATabView(parent, model, on_title_changed=on_title_changed, zoom=zoom)
+    if isinstance(model, TestCaseSuite):
+        return TestCasesTabView(parent, model, on_title_changed=on_title_changed, zoom=zoom)
     return PairwiseTabView(parent, model, on_title_changed=on_title_changed, zoom=zoom)
 
 
@@ -89,6 +94,8 @@ def _tab_type_for_model(model: TabModel) -> str:
         return "decision_table"
     if isinstance(model, EPBVATable):
         return "ep_bva"
+    if isinstance(model, TestCaseSuite):
+        return "test_cases"
     return "pairwise"
 
 
@@ -495,20 +502,47 @@ class QAStudioApp(tk.Tk):
         self.omnibar_var.set(message)
         self._flash_after_id = self.after(2400, self._update_omnibar)
 
-    def _save_entry_to_path(self, entry: TabEntry, path: Path) -> bool:
+    def _save_entry_to_path(self, entry: TabEntry, path: Path, allow_auto_rename: bool = False) -> bool:
+        if entry.view is not None and hasattr(entry.view, "sync_before_save"):
+            entry.view.sync_before_save()  # type: ignore[attr-defined]
         m = self._current_tab_model(entry)
         if m is None:
             return False
+        target_path = path
+        renamed_from: Path | None = None
+
+        # If the user edited the file/suite title in-app, rename the bound file on save automatically
+        if allow_auto_rename and entry.source_path is not None:
+            desired_stem = sanitize_filename_stem(m.title, fallback=path.stem)
+            if desired_stem and desired_stem != path.stem:
+                candidate = path.with_name(f"{desired_stem}{path.suffix}")
+                if not self._file_tracker.is_occupied_by_other(entry.tab_id, candidate):
+                    if not candidate.exists() or candidate.resolve() == path.resolve():
+                        renamed_from = path
+                        target_path = candidate
+
         try:
-            if path.suffix.lower() == ".xlsx":
-                export_tabs_to_xlsx([m], path)
+            if target_path.suffix.lower() == ".xlsx":
+                export_tabs_to_xlsx([m], target_path)
             else:
-                save_workspace_json([m], path)
-            entry.source_path = path
+                save_workspace_json([m], target_path)
+
+            if renamed_from is not None and renamed_from != target_path:
+                try:
+                    if renamed_from.exists() and renamed_from.resolve() != target_path.resolve():
+                        renamed_from.unlink()
+                except Exception:
+                    pass
+                self._file_tracker.rename_path(entry.tab_id, renamed_from, target_path)
+
+            entry.source_path = target_path
             entry.saved_snapshot = model_snapshot(m)
-            entry.disk_version = self._file_tracker.mark_saved(entry.tab_id, path)
+            entry.disk_version = self._file_tracker.mark_saved(entry.tab_id, target_path)
             self._render_tab_bar()
-            self._flash_omnibar(f"✓ Сохранено (эталон): {path.name}   ({path})")
+            if renamed_from is not None:
+                self._flash_omnibar(f"✓ Переименовано и сохранено: {target_path.name}")
+            else:
+                self._flash_omnibar(f"✓ Сохранено (эталон): {target_path.name}   ({target_path})")
             return True
         except Exception as exc:
             messagebox.showerror("Ошибка сохранения", str(exc), parent=self)
@@ -524,7 +558,7 @@ class QAStudioApp(tk.Tk):
 
         # Direct silent save ONLY when bound to a file that is NOT already occupied by another tab's reference!
         if entry.source_path is not None and not force_dialog and not occupied:
-            return self._save_entry_to_path(entry, entry.source_path)
+            return self._save_entry_to_path(entry, entry.source_path, allow_auto_rename=True)
 
         if occupied and entry.source_path is not None:
             dlg_title = "Файл занят эталоном — Сохранить как..."
@@ -534,7 +568,7 @@ class QAStudioApp(tk.Tk):
         else:
             dlg_title = "Сохранить вкладку как..."
             init_dir = str(entry.source_path.parent) if entry.source_path else ""
-            init_file = (entry.source_path.name if entry.source_path else (m.title or "qaframe_tab").strip())
+            init_file = (entry.source_path.name if entry.source_path else sanitize_filename_stem(m.title, "qaframe_tab"))
             def_ext = entry.source_path.suffix if (entry.source_path and entry.source_path.suffix) else ".xlsx"
 
         while True:
@@ -714,6 +748,14 @@ class QAStudioApp(tk.Tk):
                 description="",
                 bva_mode="3-point",
                 rows=[],
+            )
+        elif kind == "test_cases":
+            model = TestCaseSuite(
+                title="Новый набор тест-кейсов",
+                description="",
+                cases=[],
+                all_tags=[],
+                active_uid=None,
             )
         else:
             model = PairwiseTable(

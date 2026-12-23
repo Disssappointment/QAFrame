@@ -38,6 +38,8 @@ CHROME = {
     "green_soft": "#e6f4ea",
     "purple": "#9334e6",
     "purple_soft": "#f3e8fd",
+    "indigo": "#4f46e5",
+    "indigo_soft": "#eef2ff",
     "red": "#d93025",
     "red_soft": "#fce8e6",
     "amber": "#e37400",
@@ -55,6 +57,7 @@ TECHNIQUE_META = {
     "decision_table": {"icon": "⊞", "color": CHROME["blue"], "label": "Таблица решений"},
     "ep_bva": {"icon": "◫", "color": CHROME["green"], "label": "КЭ + Границы"},
     "pairwise": {"icon": "⋈", "color": CHROME["purple"], "label": "Pairwise"},
+    "test_cases": {"icon": "📝", "color": CHROME["indigo"], "label": "Тест-кейсы"},
     "new_tab": {"icon": "✦", "color": CHROME["text_secondary"], "label": "Новая вкладка"},
 }
 
@@ -172,13 +175,16 @@ class FlexWrapBar(tk.Frame):
         pady: int = 6,
         gap_x: int = 6,
         gap_y: int = 6,
+        align: str = "left",
+        **kwargs,
     ) -> None:
-        super().__init__(parent, bg=bg, height=40)
+        super().__init__(parent, bg=bg, height=40, **kwargs)
         self.pack_propagate(False)
         self._padx = padx
         self._pady = pady
         self._gap_x = gap_x
         self._gap_y = gap_y
+        self._align = align
         self._items: list[tuple[tk.Widget, bool]] = []  # (widget, is_separator)
         self._last_width = 0
         self.bind("<Configure>", self._on_configure)
@@ -187,6 +193,11 @@ class FlexWrapBar(tk.Frame):
         self._items.append((widget, False))
         self.after_idle(self.reflow)
         return widget
+
+    def add_items(self, widgets: list[tk.Widget]) -> None:
+        for w in widgets:
+            self._items.append((w, False))
+        self.after_idle(self.reflow)
 
     def add_separator(self) -> tk.Frame:
         sep = tk.Frame(self, bg=CHROME["border"], width=1, height=22)
@@ -202,13 +213,17 @@ class FlexWrapBar(tk.Frame):
 
     def reflow(self, width: int | None = None) -> None:
         avail_w = width or self.winfo_width()
+        try:
+            self.update_idletasks()
+        except Exception:
+            pass
         if avail_w <= 20:
             avail_w = 960
 
-        x = self._padx
-        y = self._pady
-        row_h = 0
-        max_x = avail_w - self._padx
+        rows: list[list[tuple[tk.Widget, bool, int, int]]] = []
+        cur_row: list[tuple[tk.Widget, bool, int, int]] = []
+        cur_w = 0
+        avail_inner = max(40, avail_w - 2 * self._padx)
 
         for w, is_sep in self._items:
             if not w.winfo_exists():
@@ -217,24 +232,45 @@ class FlexWrapBar(tk.Frame):
             req_h = 22 if is_sep else max(26, w.winfo_reqheight())
 
             # Hide separator if it would land at the start of a row
-            if is_sep and x <= self._padx + 1:
+            if is_sep and not cur_row:
                 w.place_forget()
                 continue
 
-            if x > self._padx and (x + req_w) > max_x:
+            next_w = req_w if not cur_row else (cur_w + self._gap_x + req_w)
+            if cur_row and next_w > avail_inner:
                 if is_sep:
                     w.place_forget()
                     continue
-                x = self._padx
-                y += row_h + self._gap_y
-                row_h = 0
+                rows.append(cur_row)
+                cur_row = [(w, is_sep, req_w, req_h)]
+                cur_w = req_w
+            else:
+                cur_row.append((w, is_sep, req_w, req_h))
+                cur_w = next_w
 
-            # Center separator vertically inside row
-            place_y = y + (max(row_h, req_h) - req_h) // 2 if is_sep else y
-            w.place(x=x, y=place_y, width=req_w, height=req_h)
-            x += req_w + self._gap_x
-            row_h = max(row_h, req_h)
+        if cur_row:
+            rows.append(cur_row)
 
-        total_h = max(36, y + row_h + self._pady)
+        y = self._pady
+        last_row_h = 0
+        for r_items in rows:
+            # Drop trailing separator in row
+            if r_items and r_items[-1][1]:
+                r_items[-1][0].place_forget()
+                r_items = r_items[:-1]
+            if not r_items:
+                continue
+            row_h = max(item[3] for item in r_items)
+            row_w = sum(item[2] for item in r_items) + self._gap_x * (len(r_items) - 1)
+            x = (avail_w - self._padx - row_w) if self._align == "right" else self._padx
+            x = max(self._padx, x)
+            for w, is_sep, req_w, req_h in r_items:
+                place_y = y + (row_h - req_h) // 2 if is_sep else y
+                w.place(x=x, y=place_y, width=req_w, height=req_h)
+                x += req_w + self._gap_x
+            y += row_h + self._gap_y
+            last_row_h = row_h
+
+        total_h = max(36, (y - self._gap_y + self._pady) if rows else 36)
         if int(self.cget("height")) != total_h:
             self.configure(height=total_h)

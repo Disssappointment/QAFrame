@@ -18,8 +18,9 @@ from typing import Any, Union
 from models.decision_table import ACTION_NO, ACTION_YES, DecisionTable
 from models.ep_bva import EPBVATable
 from models.pairwise import PairwiseTable, PairwiseTestCase
+from models.test_cases import META_SHEET_NAME, TestCaseSuite, export_cases_to_xlsx, import_cases_from_xlsx
 
-TabModel = Union[DecisionTable, EPBVATable, PairwiseTable]
+TabModel = Union[DecisionTable, EPBVATable, PairwiseTable, TestCaseSuite]
 
 
 def _safe_sheet_name(title: str, existing: set[str]) -> str:
@@ -41,10 +42,21 @@ def _safe_sheet_name(title: str, existing: set[str]) -> str:
 def get_session_file_path() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
-        base = Path(local_app_data) / "QATestDesignStudio"
+        base = Path(local_app_data) / "QAFrame"
+        legacy = Path(local_app_data) / "QATestDesignStudio"
     else:
-        base = Path.home() / ".qa_test_design_studio"
+        base = Path.home() / ".qaframe"
+        legacy = Path.home() / ".qa_test_design_studio"
     base.mkdir(parents=True, exist_ok=True)
+    # One-time transparent migration of session.json / settings.json from old folder
+    for fname in ("session.json", "settings.json"):
+        dst = base / fname
+        src = legacy / fname
+        if not dst.exists() and src.exists():
+            try:
+                dst.write_bytes(src.read_bytes())
+            except Exception:
+                pass
     return base / "session.json"
 
 
@@ -136,6 +148,13 @@ def set_user_setting(key: str, value: Any, path: Path | None = None) -> None:
 # Reference File Ownership Tracker (Эталон vs Независимые копии)
 # ---------------------------------------------------------------------------
 
+def sanitize_filename_stem(name: str, fallback: str = "QAFrame") -> str:
+    """Cleans a tab/suite title into a safe Windows filename stem."""
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", (name or "").strip())
+    cleaned = cleaned.rstrip(". ").strip()
+    return cleaned or fallback
+
+
 def norm_file_path(path: str | Path) -> str:
     try:
         return os.path.normcase(str(Path(path).resolve()))
@@ -187,6 +206,14 @@ class FileReferenceTracker:
             if owner == old_tab_id:
                 self._owners[key] = new_tab_id
 
+    def rename_path(self, tab_id: str, old_path: str | Path, new_path: str | Path) -> None:
+        old_k = norm_file_path(old_path)
+        new_k = norm_file_path(new_path)
+        if old_k != new_k and self._owners.get(old_k) == tab_id:
+            self._owners.pop(old_k, None)
+            self._versions.pop(old_k, None)
+        self._owners[new_k] = tab_id
+
 
 # ---------------------------------------------------------------------------
 # JSON Save / Load (Workspace & Single Tab)
@@ -200,6 +227,8 @@ def serialize_tab(tab: TabModel) -> dict[str, Any]:
         data["tab_type"] = "ep_bva"
     elif isinstance(tab, PairwiseTable):
         data["tab_type"] = "pairwise"
+    elif isinstance(tab, TestCaseSuite):
+        data["tab_type"] = "test_cases"
     return data
 
 
@@ -207,6 +236,8 @@ def deserialize_tab(data: dict[str, Any]) -> TabModel:
     tab_type = data.get("tab_type")
     if tab_type == "ep_bva" or ("rows" in data and "conditions" not in data):
         return EPBVATable.from_dict(data)
+    if tab_type == "test_cases" or "cases" in data:
+        return TestCaseSuite.from_dict(data)
     if tab_type == "pairwise" or "parameters" in data:
         return PairwiseTable.from_dict(data)
     return DecisionTable.from_dict(data)
@@ -468,7 +499,51 @@ def _write_pairwise_sheet(wb: Any, table: PairwiseTable, sheet_name: str) -> Non
         ws.column_dimensions[get_column_letter(extra_col)].width = 24
 
 
+def _write_test_cases_summary_sheet(wb: Any, suite: TestCaseSuite, sheet_name: str) -> None:
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    ws = wb.create_sheet(sheet_name)
+    thin = Side(style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    header_fill = PatternFill("solid", fgColor="1E3A5F")
+    headers = ["ID", "Название", "Приоритет", "Статус", "Вид тестирования", "Теги", "Шаги", "Ожидаемый результат"]
+    for ci, h in enumerate(headers, start=1):
+        c = ws.cell(row=1, column=ci, value=h)
+        c.font = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+        c.fill = header_fill
+        c.border = border
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    for r_i, tc in enumerate(suite.cases, start=2):
+        steps_txt = "\n".join(
+            f"{i + 1}. {s.get('action', '')}" + (f" -> {s.get('expected', '')}" if s.get("expected") else "")
+            for i, s in enumerate(tc.get("steps") or [])
+            if any(s.get(k) for k in ("action", "data", "expected"))
+        )
+        vals = [
+            tc.get("id", ""),
+            tc.get("title", ""),
+            tc.get("priority", ""),
+            tc.get("status", ""),
+            tc.get("test_type", ""),
+            tc.get("tags", ""),
+            steps_txt,
+            tc.get("expected_result", ""),
+        ]
+        for ci, v in enumerate(vals, start=1):
+            c = ws.cell(row=r_i, column=ci, value=v)
+            c.font = Font(name="Segoe UI", size=10)
+            c.border = border
+            c.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+    for col_l, width in [("A", 12), ("B", 34), ("C", 13), ("D", 16), ("E", 24), ("F", 20), ("G", 44), ("H", 34)]:
+        ws.column_dimensions[col_l].width = width
+
+
 def export_tabs_to_xlsx(tabs: list[TabModel], path: str | Path) -> None:
+    # Single TestCaseSuite tab -> export in native QA Test Case Studio v2.0 format (100% compatible + _meta sheet)
+    if len(tabs) == 1 and isinstance(tabs[0], TestCaseSuite):
+        export_cases_to_xlsx(tabs[0].cases, str(path), all_tags=tabs[0].all_tags)
+        return
+
     import openpyxl
 
     wb = openpyxl.Workbook()
@@ -483,6 +558,8 @@ def export_tabs_to_xlsx(tabs: list[TabModel], path: str | Path) -> None:
             _write_ep_bva_sheet(wb, tab, sheet_name)
         elif isinstance(tab, PairwiseTable):
             _write_pairwise_sheet(wb, tab, sheet_name)
+        elif isinstance(tab, TestCaseSuite):
+            _write_test_cases_summary_sheet(wb, tab, sheet_name)
 
     wb.save(path)
 
@@ -646,10 +723,37 @@ def _parse_pairwise_sheet(ws: Any, sheet_name: str, header_row: int) -> Pairwise
     return table
 
 
+def _is_test_case_studio_workbook(wb: Any) -> bool:
+    if META_SHEET_NAME in wb.sheetnames:
+        return True
+    for name in wb.sheetnames:
+        ws = wb[name]
+        if ws.max_row < 1:
+            continue
+        first_row = " ".join(_cell_str(ws.cell(1, c).value).lower() for c in range(1, min(14, ws.max_column + 1)))
+        if ("тест-кейс" in first_row or "подготовка" in first_row or "шаги" in first_row) and (
+            "ожидаемый результат" in first_row or "атрибуты" in first_row or "приоритет" in first_row
+        ):
+            return True
+    return False
+
+
 def import_xlsx_to_tabs(path: str | Path) -> list[TabModel]:
     import openpyxl
 
     wb = openpyxl.load_workbook(path, data_only=True)
+    if _is_test_case_studio_workbook(wb):
+        cases, meta = import_cases_from_xlsx(str(path), return_meta=True)
+        all_tags = meta.get("all_tags", []) if isinstance(meta, dict) else []
+        suite = TestCaseSuite(
+            title=Path(path).stem or "Набор тест-кейсов",
+            cases=cases,
+            all_tags=all_tags,
+            active_uid=cases[0]["uid"] if cases else None,
+        )
+        suite.collect_all_tags()
+        return [suite]
+
     tabs: list[TabModel] = []
 
     for name in wb.sheetnames:

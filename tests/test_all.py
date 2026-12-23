@@ -263,5 +263,106 @@ class TestQAStudioV2(unittest.TestCase):
             self.assertTrue(tracker.is_occupied_by_other("tab_a", f2))
 
 
+    def test_v30_test_cases_suite_empty_and_xlsx_roundtrip(self) -> None:
+        from models.test_cases import TEST_TYPE_OPTIONS, TestCaseSuite, compute_run_stats
+
+        # New Test Cases area starts completely empty
+        empty_suite = TestCaseSuite(title="Новый набор тест-кейсов")
+        self.assertEqual(len(empty_suite.cases), 0)
+        self.assertEqual(compute_run_stats(empty_suite.cases)["total"], 0)
+        self.assertEqual(len(TEST_TYPE_OPTIONS), 38)
+
+        # Populate cases, export to native QA Test Case Studio .xlsx, and auto-detect import back
+        suite = TestCaseSuite(
+            title="Скидки",
+            cases=[
+                {
+                    "uid": "tc_1",
+                    "id": "DIS-1",
+                    "title": "Расчёт скидки авторизованному пользователю",
+                    "project": "Учёба",
+                    "module": "Расчёт скидки",
+                    "priority": "High",
+                    "severity": "Major",
+                    "test_type": "Функциональное (Functional), Чёрный ящик (Black Box)",
+                    "status": "Passed",
+                    "automation": "Ручной",
+                    "tags": "discount, R1",
+                    "preconditions": "1. Пользователь авторизован",
+                    "test_data": "Сумма 150 евро",
+                    "steps": [
+                        {"action": "Открыть корзину", "data": "", "expected": "Корзина открыта"},
+                        {"action": "Применить скидку", "data": "150", "expected": "Скидка 10%"},
+                    ],
+                    "expected_result": "Итоговая сумма 135 евро",
+                    "actual_result": "",
+                    "postconditions": "",
+                    "comments": "",
+                    "show_expected": True,
+                    "show_actual": False,
+                    "show_postconditions": False,
+                    "show_comments": False,
+                    "updated_at": "2026-12-23 00:50",
+                },
+                {
+                    "uid": "tc_2",
+                    "id": "DIS-2",
+                    "title": "Скидка при сумме менее 100 евро",
+                    "priority": "Medium",
+                    "status": "Failed",
+                    "tags": "discount, R3",
+                    "steps": [{"action": "Проверить итог", "data": "50", "expected": "Скидки нет"}],
+                },
+            ],
+            all_tags=["discount", "R1", "R2", "R3"],
+        )
+        stats = suite.get_run_stats()
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["passed"], 1)
+        self.assertEqual(stats["failed"], 1)
+        self.assertEqual(stats["pass_rate"], 50)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            xlsx_path = p / "discounts.xlsx"
+            export_tabs_to_xlsx([suite], xlsx_path)
+
+            # Auto-detecting import restores TestCaseSuite with cases, steps, and _meta tags
+            imported = import_xlsx_to_tabs(xlsx_path)
+            self.assertEqual(len(imported), 1)
+            self.assertIsInstance(imported[0], TestCaseSuite)
+            imp_suite: TestCaseSuite = imported[0]
+            self.assertEqual(len(imp_suite.cases), 2)
+            self.assertEqual(imp_suite.cases[0]["id"], "DIS-1")
+            self.assertEqual(len(imp_suite.cases[0]["steps"]), 2)
+            self.assertIn("R2", imp_suite.all_tags)
+
+            # Session roundtrip with all 4 QAFrame areas
+            sess = p / "session.json"
+            dt = create_dt_preset("auth")
+            save_session([dt, imp_suite], active_index=1, path=sess, source_paths=[None, xlsx_path])
+            restored, act_i = load_session(path=sess)
+            self.assertEqual(len(restored), 2)
+            self.assertEqual(act_i, 1)
+            self.assertIsInstance(restored[1], TestCaseSuite)
+
+
+    def test_v30_filename_sanitize_and_rename_tracker(self) -> None:
+        from models.workspace_io import FileReferenceTracker, sanitize_filename_stem
+
+        self.assertEqual(sanitize_filename_stem('Скидки: v1 / тест?*'), "Скидки v1  тест")
+        self.assertEqual(sanitize_filename_stem("   ... "), "QAFrame")
+
+        tracker = FileReferenceTracker()
+        with tempfile.TemporaryDirectory() as tmp:
+            old_p = Path(tmp) / "old_suite.xlsx"
+            new_p = Path(tmp) / "new_suite.xlsx"
+            tracker.mark_saved("tab_1", old_p)
+            tracker.rename_path("tab_1", old_p, new_p)
+            self.assertFalse(tracker.is_occupied_by_other("tab_2", old_p))
+            self.assertTrue(tracker.is_occupied_by_other("tab_2", new_p))
+            self.assertFalse(tracker.is_occupied_by_other("tab_1", new_p))
+
+
 if __name__ == "__main__":
     unittest.main()

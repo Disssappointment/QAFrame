@@ -7,7 +7,7 @@ Set-Location $RootDir
 
 Write-Host "Удаление старых версий ПО (с сохранением session.json)..." -ForegroundColor Yellow
 
-foreach ($procName in @("DecisionTableQA", "QATestDesignStudio")) {
+foreach ($procName in @("DecisionTableQA", "QATestDesignStudio", "QAFrame")) {
     Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
@@ -39,9 +39,9 @@ if (-not $Pythonw) {
 }
 $Python = Join-Path (Split-Path -Parent $Pythonw) "python.exe"
 
-$InstallDir = Join-Path $env:LOCALAPPDATA "QATestDesignStudio"
+$InstallDir = Join-Path $env:LOCALAPPDATA "QAFrame"
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Get-ChildItem $InstallDir -Exclude "session.json" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+Get-ChildItem $InstallDir -Exclude "session.json","settings.json" | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 Copy-Item -Recurse -Force (Join-Path $RootDir "models") $InstallDir
 Copy-Item -Recurse -Force (Join-Path $RootDir "ui") $InstallDir
@@ -50,7 +50,7 @@ Copy-Item -Force (Join-Path $RootDir "main.py") $InstallDir
 
 & $Python -m pip install --quiet openpyxl
 
-$DesktopLink = Join-Path $Desktop "QA Test Design Studio.lnk"
+$DesktopLink = Join-Path $Desktop "QAFrame.lnk"
 $WshShell = New-Object -ComObject WScript.Shell
 $Shortcut = $WshShell.CreateShortcut($DesktopLink)
 $Shortcut.TargetPath = $Pythonw

@@ -53,7 +53,7 @@ class NewTabView(tk.Frame):
 
         self.subtitle_lbl = tk.Label(
             self.container,
-            text="Выберите область тест-дизайна для новой вкладки или откройте готовый файл",
+            text="Выберите рабочую область для новой вкладки или откройте готовый файл",
             bg=CHROME["bg"],
             fg=CHROME["text_secondary"],
             font=("Segoe UI", 10),
@@ -88,6 +88,14 @@ class NewTabView(tk.Frame):
                 "Прямой ввод параметров в таблице (как в pairwise.teremok), условия, генерация пар и полный перебор комбинаций.",
                 CHROME["purple"],
                 CHROME["purple_soft"],
+            ),
+            (
+                "test_cases",
+                "📝",
+                "Написание тест-кейсов\n(Test Case Studio)",
+                "Наборы тест-кейсов, 38 видов тестирования, теги, шаги воспроизведения, фильтры, прогресс прогона и Excel (.xlsx).",
+                CHROME["indigo"],
+                CHROME["indigo_soft"],
             ),
         ]
 
@@ -190,8 +198,8 @@ class NewTabView(tk.Frame):
         self._sync_scrollregion()
 
     def _reflow(self, width: int) -> None:
-        if width >= 900:
-            cols = 3
+        if width >= 1160:
+            cols = 4
         elif width >= 610:
             cols = 2
         else:

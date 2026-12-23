@@ -1,9 +1,20 @@
+# Python
 __pycache__/
 *.py[cod]
+*$py.class
 .venv/
 venv/
+env/
+
+# Build & Installer artifacts
 build/
 dist/
 dist_installer/
 *.exe
 *.spec
+
+# Editor & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
