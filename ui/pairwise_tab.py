@@ -447,14 +447,20 @@ class PairwiseTabView(tk.Frame):
 
         top_hdr = tk.Frame(top_card, bg=CHROME["section_bg"], padx=10, pady=5)
         top_hdr.pack(fill="x")
-        tk.Label(
+        self.top_hdr_lbl = tk.Label(
             top_hdr,
             text="1. ТАБЛИЦА ПАРАМЕТРОВ И ЗНАЧЕНИЙ (вводите прямо в ячейках, «＋» — добавить столбец/строку)",
             bg=CHROME["section_bg"],
             fg=CHROME["section_fg"],
             font=("Segoe UI", 8, "bold"),
             anchor="w",
-        ).pack(side="left", fill="x", expand=True)
+            justify="left",
+        )
+        self.top_hdr_lbl.pack(side="left", fill="x", expand=True)
+        top_hdr.bind(
+            "<Configure>",
+            lambda e: self.top_hdr_lbl.configure(wraplength=max(200, e.width - 24)),
+        )
 
         in_wrap = tk.Frame(top_card, bg=CHROME["surface"])
         in_wrap.pack(fill="both", expand=True)
@@ -485,8 +491,13 @@ class PairwiseTabView(tk.Frame):
             fg=CHROME["section_fg"],
             font=("Segoe UI", 8, "bold"),
             anchor="w",
+            justify="left",
         )
         self.results_hdr_lbl.pack(side="left", fill="x", expand=True)
+        bot_hdr.bind(
+            "<Configure>",
+            lambda e: self.results_hdr_lbl.configure(wraplength=max(200, e.width - 24)),
+        )
 
         m_wrap = tk.Frame(bot_card, bg=CHROME["surface"])
         m_wrap.pack(fill="both", expand=True)

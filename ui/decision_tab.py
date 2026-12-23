@@ -235,9 +235,10 @@ class DecisionTableTabView(tk.Frame):
             relief="flat",
         ).pack(fill="x")
 
-        self.pills_frame = tk.Frame(self.hdr, bg=CHROME["surface"])
+        self.pills_frame = FlexWrapBar(self.hdr, bg=CHROME["surface"], padx=0, pady=0, gap_x=6, gap_y=4)
         self.pills_frame.pack(side="right", padx=(10, 0))
         self.pills: dict[str, tk.Label] = {}
+        pill_widgets = []
         for k in ("counts", "theory", "cov"):
             lbl = tk.Label(
                 self.pills_frame,
@@ -248,8 +249,9 @@ class DecisionTableTabView(tk.Frame):
                 padx=8,
                 pady=4,
             )
-            lbl.pack(side="left", padx=(0, 6))
             self.pills[k] = lbl
+            pill_widgets.append(lbl)
+        self.pills_frame.add_items(pill_widgets)
 
         self.hdr.bind("<Configure>", self._on_hdr_resize)
 
@@ -265,7 +267,7 @@ class DecisionTableTabView(tk.Frame):
         self.pills_frame.pack_forget()
         if compact:
             self.hdr_left.pack(side="top", fill="x", expand=True)
-            self.pills_frame.pack(side="top", anchor="w", pady=(6, 0))
+            self.pills_frame.pack(side="top", fill="x", pady=(6, 0))
         else:
             self.hdr_left.pack(side="left", fill="x", expand=True)
             self.pills_frame.pack(side="right", padx=(10, 0))

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import copy
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 from typing import Any, Callable
 
 from models.test_cases import (
@@ -39,6 +39,7 @@ from models.test_cases import (
     TestCaseSuite,
     compute_run_stats,
     export_cases_to_xlsx,
+    increment_case_id,
     now_formatted,
     parse_csv_items,
 )
@@ -234,6 +235,15 @@ class TestCasesTabView(tk.Frame):
         self._loading_form = False
         self._syncing_tree = False
         self._layout_mode = ""
+        self._editor_tier = ""
+        self._sec2_cols = 0
+        self._sec1_cols = 0
+        self._sec4_stacked: bool | None = None
+        self._tag_cols = 4
+        self._editor_width = 760
+        self._mode_full_text = "Новый тест-кейс"
+        self._mode_short_text = "Новый тест-кейс"
+        self._updated_text = ""
 
         self.selected_uid: str | None = model.active_uid
         self.selected_test_types: list[str] = []
@@ -561,22 +571,24 @@ class TestCasesTabView(tk.Frame):
         # === RIGHT EDITOR PANEL ===
         self.right_panel = tk.Frame(self.paned, bg=t["bg"])
 
-        # Single-row editor header: status + date on LEFT, all actions (+ Новый ... Сохранить кейс) on RIGHT
+        # Responsive editor header:
+        # - Wide (100% screen): 1 single horizontal row (status + date LEFT, all actions RIGHT)
+        # - Tiles (50% & 25% screen): symmetrical 2x3 equal-width tile grid
         self.toolbar_card = tk.Frame(
             self.right_panel,
             bg=t["card"],
             highlightbackground=t["border"],
             highlightthickness=1,
             padx=10,
-            pady=7,
+            pady=8,
         )
         self.toolbar_card.pack(fill="x", pady=(0, 8))
 
-        self.toolbar_meta = tk.Frame(self.toolbar_card, bg=t["card"])
-        self.toolbar_meta.pack(side="left", fill="x", expand=True)
+        self.toolbar_grid = tk.Frame(self.toolbar_card, bg=t["card"])
+        self.toolbar_grid.pack(fill="x")
 
         self.mode_label = tk.Label(
-            self.toolbar_meta,
+            self.toolbar_grid,
             text="Новый тест-кейс",
             bg=t["accent_soft"],
             fg=t["accent_fg"],
@@ -585,53 +597,43 @@ class TestCasesTabView(tk.Frame):
             pady=4,
             anchor="w",
         )
-        self.mode_label.pack(side="left")
-
         self.updated_label = tk.Label(
-            self.toolbar_meta,
+            self.toolbar_grid,
             text="",
             bg=t["card"],
             fg=t["text_muted"],
             font=("Segoe UI", 8),
             anchor="w",
-            padx=8,
+            padx=4,
         )
-        self.updated_label.pack(side="left", fill="x", expand=True)
-
-        self.toolbar_btns = tk.Frame(self.toolbar_card, bg=t["card"])
-        self.toolbar_btns.pack(side="right")
-
-        make_pill_button(
-            self.toolbar_btns,
+        self.btn_new_case = make_pill_button(
+            self.toolbar_grid,
             "＋ Новый",
             self.start_new_case,
             accent_bg=t["accent_soft"],
             accent_fg=t["accent_fg"],
-            padx=10,
+            padx=9,
             pady=4,
-        ).pack(side="left", padx=(0, 6))
-        self.btn_templates = make_pill_button(
-            self.toolbar_btns, "Шаблоны ▾", self._show_templates_menu, padx=9, pady=4
         )
-        self.btn_templates.pack(side="left", padx=(0, 5))
-        make_pill_button(
-            self.toolbar_btns, "Дублировать", self.duplicate_current_case, padx=9, pady=4
-        ).pack(side="left", padx=(0, 5))
-        make_pill_button(
-            self.toolbar_btns, "Сбросить", self.reset_form, padx=9, pady=4
-        ).pack(side="left", padx=(0, 7))
-
-        tk.Frame(self.toolbar_btns, bg=t["border"], width=1, height=22).pack(side="left", padx=(0, 7))
-
-        make_pill_button(
-            self.toolbar_btns,
+        self.btn_templates = make_pill_button(
+            self.toolbar_grid, "Шаблоны ▾", self._show_templates_menu, padx=8, pady=4
+        )
+        self.btn_duplicate = make_pill_button(
+            self.toolbar_grid, "Дублировать", self.duplicate_current_case, padx=8, pady=4
+        )
+        self.btn_reset = make_pill_button(
+            self.toolbar_grid, "Сбросить", self.reset_form, padx=8, pady=4
+        )
+        self.toolbar_sep = tk.Frame(self.toolbar_grid, bg=t["border"], width=1, height=22)
+        self.btn_save_case = make_pill_button(
+            self.toolbar_grid,
             "Сохранить кейс",
             self.save_current_case,
             accent_bg=t["accent"],
             accent_fg="#ffffff",
-            padx=12,
+            padx=11,
             pady=4,
-        ).pack(side="left")
+        )
 
         # Scrollable 5-section Form
         self.scroll_area = SmoothScrollableFrame(self.right_panel, bg=t["bg"])
@@ -647,30 +649,29 @@ class TestCasesTabView(tk.Frame):
 
         self.var_id = tk.StringVar()
         self.var_title = tk.StringVar()
-        tk.Label(g1, text="ID тест-кейса *", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).grid(
-            row=0, column=0, sticky="w", padx=(0, 10), pady=(0, 3)
-        )
+        tk.Label(
+            g1, text="ID тест-кейса *", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8), anchor="w"
+        ).grid(row=0, column=0, sticky="ew", padx=(0, 10), pady=(0, 3))
         self.cb_id = ttk.Combobox(g1, textvariable=self.var_id, values=[], state="normal")
         self.cb_id.grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        self.cb_id.bind("<<ComboboxSelected>>", self._on_id_dropdown_selected)
         self._labeled_entry(g1, "Название (Title / Summary) *", self.var_title, 0, 1)
 
-        g1b = tk.Frame(sec1, bg=t["card"])
-        g1b.pack(fill="x", pady=(10, 0))
-        for c in range(3):
-            g1b.columnconfigure(c, weight=1)
+        self.g1b = tk.Frame(sec1, bg=t["card"])
+        self.g1b.pack(fill="x", pady=(10, 0))
         self.var_project = tk.StringVar()
         self.var_module = tk.StringVar()
         self.var_requirement = tk.StringVar()
-        self._labeled_entry(g1b, "Проект / Продукт", self.var_project, 0, 0, padx=(0, 10))
-        self._labeled_entry(g1b, "Модуль / Компонент", self.var_module, 0, 1, padx=(0, 10))
-        self._labeled_entry(g1b, "Связанное требование / Jira ID", self.var_requirement, 0, 2)
+        self._sec1_fields = [
+            self._make_field_pair(self.g1b, "Проект / Продукт", self.var_project, "entry"),
+            self._make_field_pair(self.g1b, "Модуль / Компонент", self.var_module, "entry"),
+            self._make_field_pair(self.g1b, "Связанное требование / Jira ID", self.var_requirement, "entry"),
+        ]
 
         # --- Section 2: Attributes & Classification ---
         sec2 = self._create_section(form, "2. Атрибуты и классификация")
-        g2 = tk.Frame(sec2, bg=t["card"])
-        g2.pack(fill="x")
-        for c in range(4):
-            g2.columnconfigure(c, weight=1, uniform="sec2_cols")
+        self.g2 = tk.Frame(sec2, bg=t["card"])
+        self.g2.pack(fill="x")
 
         self.var_priority = tk.StringVar(value="")
         self.var_severity = tk.StringVar(value="")
@@ -680,14 +681,16 @@ class TestCasesTabView(tk.Frame):
         self.var_author = tk.StringVar()
         self.var_assignee = tk.StringVar()
 
-        self._labeled_combo(g2, "Приоритет (Priority)", self.var_priority, PRIORITIES, 0, 0, padx=(0, 8))
-        self._labeled_combo(g2, "Серьёзность (Severity)", self.var_severity, SEVERITIES, 0, 1, padx=(0, 8))
-
-        tk.Label(g2, text="Вид тестирования (чекбоксы)", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).grid(
-            row=0, column=2, sticky="w", padx=(0, 8), pady=(0, 3)
+        lbl_types = tk.Label(
+            self.g2,
+            text="Вид тестирования (чекбоксы)",
+            bg=t["card"],
+            fg=t["text_sec"],
+            font=("Segoe UI", 8),
+            anchor="w",
         )
         self.btn_test_types = tk.Button(
-            g2,
+            self.g2,
             text="— Не выбрано —  ▾",
             command=self._toggle_test_types_popup,
             bg=t["input_bg"],
@@ -701,18 +704,22 @@ class TestCasesTabView(tk.Frame):
             font=("Segoe UI", 9),
             cursor="hand2",
         )
-        self.btn_test_types.grid(row=1, column=2, sticky="ew", padx=(0, 8))
 
-        self._labeled_combo(g2, "Статус", self.var_status, STATUSES, 0, 3)
-        self._labeled_entry(g2, "Окружение (Environment)", self.var_environment, 2, 0, padx=(0, 8), pady_top=10)
-        self._labeled_combo(g2, "Автоматизация", self.var_automation, AUTOMATION_OPTIONS, 2, 1, padx=(0, 8), pady_top=10)
-        self._labeled_entry(g2, "Автор", self.var_author, 2, 2, padx=(0, 8), pady_top=10)
-        self._labeled_entry(g2, "Исполнитель", self.var_assignee, 2, 3, pady_top=10)
+        self._sec2_fields = [
+            self._make_field_pair(self.g2, "Приоритет (Priority)", self.var_priority, "combo", PRIORITIES),
+            self._make_field_pair(self.g2, "Серьёзность (Severity)", self.var_severity, "combo", SEVERITIES),
+            (lbl_types, self.btn_test_types),
+            self._make_field_pair(self.g2, "Статус", self.var_status, "combo", STATUSES),
+            self._make_field_pair(self.g2, "Окружение (Environment)", self.var_environment, "entry"),
+            self._make_field_pair(self.g2, "Автоматизация", self.var_automation, "combo", AUTOMATION_OPTIONS),
+            self._make_field_pair(self.g2, "Автор", self.var_author, "entry"),
+            self._make_field_pair(self.g2, "Исполнитель", self.var_assignee, "entry"),
+        ]
 
         # Tags / Labels
         g2b = tk.Frame(sec2, bg=t["card"])
         g2b.pack(fill="x", pady=(12, 0))
-        tk.Label(g2b, text="Теги / Метки", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).pack(
+        tk.Label(g2b, text="Теги / Метки", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8), anchor="w").pack(
             anchor="w", pady=(0, 3)
         )
         tag_input_row = tk.Frame(g2b, bg=t["card"])
@@ -723,13 +730,17 @@ class TestCasesTabView(tk.Frame):
         self.entry_new_tag.bind("<Return>", lambda _e: self.add_new_tag())
         make_pill_button(tag_input_row, "+ Добавить тег", self.add_new_tag, padx=10, pady=3).pack(side="left")
 
-        tk.Label(
+        self.tags_hint_lbl = tk.Label(
             g2b,
-            text="Введите тег (или несколько через запятую) и нажмите Enter — он сохранится в чекбоксах ниже для всех кейсов файла",
+            text="Введите тег (или несколько через запятую) и нажмите «+ Добавить тег» — закрепятся после сохранения кейса",
             bg=t["card"],
             fg=t["text_muted"],
             font=("Segoe UI", 8),
-        ).pack(anchor="w", pady=(2, 5))
+            anchor="w",
+            justify="left",
+            wraplength=520,
+        )
+        self.tags_hint_lbl.pack(fill="x", anchor="w", pady=(3, 5))
 
         self.tags_checkbox_frame = tk.Frame(
             g2b, bg=t["surface"], highlightbackground=t["border"], highlightthickness=1, padx=10, pady=8
@@ -793,15 +804,16 @@ class TestCasesTabView(tk.Frame):
             fg=t["text_sec"],
             font=("Segoe UI", 9, "bold"),
         ).pack()
-        tk.Label(
+        self.sec5_ph_desc = tk.Label(
             self.sec5_placeholder,
             text="Нажмите на нужные кнопки выше, чтобы добавить «Общий ожидаемый результат», «Фактический результат», «Постусловия» или «Комментарии».",
             bg=t["surface"],
             fg=t["text_muted"],
             font=("Segoe UI", 8),
-            wraplength=680,
+            wraplength=560,
             justify="center",
-        ).pack(pady=(3, 0))
+        )
+        self.sec5_ph_desc.pack(pady=(3, 0))
 
         self._update_section5_layout(preserve_scroll=False)
 
@@ -820,36 +832,249 @@ class TestCasesTabView(tk.Frame):
         )
         self.status_bar.pack(side="bottom", fill="x")
 
-        self._apply_responsive_layout(1200)
+        self._apply_responsive_layout(1200, 760)
+        self._apply_editor_responsive(760)
         self.bind("<Configure>", self._on_resize, add="+")
+        self.right_panel.bind("<Configure>", self._on_editor_resize, add="+")
 
     def _on_resize(self, event: tk.Event) -> None:
         if event.widget is not self:
             return
         w = int(getattr(event, "width", 0))
+        h = int(getattr(event, "height", 0))
         if w > 120:
-            self._apply_responsive_layout(w)
+            self._apply_responsive_layout(w, h)
 
-    def _apply_responsive_layout(self, width: int) -> None:
-        target = "narrow" if width < 940 else "wide"
-        if target == self._layout_mode:
+    def _on_editor_resize(self, event: tk.Event) -> None:
+        if event.widget is not self.right_panel:
             return
-        existing = {str(p) for p in self.paned.panes()}
-        for pane in (self.sidebar, self.right_panel):
-            if str(pane) in existing:
-                try:
-                    self.paned.forget(pane)
-                except tk.TclError:
-                    pass
-        if target == "narrow":
-            self.paned.configure(orient="vertical")
-            self.paned.add(self.sidebar, height=260, minsize=180, stretch="never")
-            self.paned.add(self.right_panel, minsize=260, stretch="always")
+        ew = int(getattr(event, "width", 0))
+        if ew > 120:
+            self._apply_editor_responsive(ew)
+
+    def _apply_responsive_layout(self, width: int, height: int = 760) -> None:
+        if width < 940:
+            target = "narrow"
+        elif width < 1140:
+            target = "medium"
         else:
-            self.paned.configure(orient="horizontal")
-            self.paned.add(self.sidebar, width=445, minsize=340, stretch="never")
-            self.paned.add(self.right_panel, minsize=420, stretch="always")
-        self._layout_mode = target
+            target = "wide"
+
+        if target != self._layout_mode:
+            existing = {str(p) for p in self.paned.panes()}
+            for pane in (self.sidebar, self.right_panel):
+                if str(pane) in existing:
+                    try:
+                        self.paned.forget(pane)
+                    except tk.TclError:
+                        pass
+            if target == "narrow":
+                # Stacked vertical mode (e.g. 25% quarter-screen): guarantee visible case list!
+                avail_h = max(620, height - 40)
+                sb_h = max(380, min(460, int(avail_h * 0.45)))
+                self.paned.configure(orient="vertical")
+                self.tree.configure(height=6)
+                self.paned.add(self.sidebar, height=sb_h, minsize=330, stretch="never")
+                self.paned.add(self.right_panel, minsize=260, stretch="always")
+                self.tree.column("id", width=64, minwidth=54)
+                self.tree.column("priority", width=80, minwidth=70)
+                self.tree.column("status", width=88, minwidth=74)
+                self.tree.column("title", width=150, minwidth=90)
+                self.after_idle(lambda h_val=sb_h: self._safe_place_sash(0, h_val))
+            elif target == "medium":
+                # Half-screen (~960px): compact sidebar so editor gets comfortable room
+                self.paned.configure(orient="horizontal")
+                self.paned.add(self.sidebar, width=370, minsize=310, stretch="never")
+                self.paned.add(self.right_panel, minsize=400, stretch="always")
+                self.tree.column("id", width=66, minwidth=56)
+                self.tree.column("priority", width=84, minwidth=74)
+                self.tree.column("status", width=92, minwidth=78)
+                self.tree.column("title", width=120, minwidth=90)
+                self.after_idle(lambda: self._safe_place_sash(370, 0))
+            else:
+                self.paned.configure(orient="horizontal")
+                self.paned.add(self.sidebar, width=445, minsize=340, stretch="never")
+                self.paned.add(self.right_panel, minsize=420, stretch="always")
+                self.tree.column("id", width=72, minwidth=62)
+                self.tree.column("priority", width=94, minwidth=86)
+                self.tree.column("status", width=106, minwidth=88)
+                self.tree.column("title", width=170, minwidth=110)
+            self._layout_mode = target
+
+    def _safe_place_sash(self, x: int, y: int) -> None:
+        try:
+            self.paned.sash_place(0, x, y)
+        except Exception:
+            pass
+
+    def _set_mode_text(self, full_text: str, short_text: str | None = None) -> None:
+        self._mode_full_text = full_text
+        self._mode_short_text = short_text or full_text
+        self._sync_mode_label_display()
+
+    def _sync_mode_label_display(self) -> None:
+        text = self._mode_full_text
+        if self._editor_tier == "tiles":
+            tile_w = max(80, (self._editor_width - 24 - 12) // 3)
+            max_text_w = max(40, tile_w - 14)
+            try:
+                f = tkfont.Font(font=self.mode_label.cget("font"))
+                if f.measure(text) > max_text_w:
+                    text = self._mode_short_text
+                if f.measure(text) > max_text_w:
+                    trimmed = text
+                    while len(trimmed) > 3 and f.measure(trimmed + "…") > max_text_w:
+                        trimmed = trimmed[:-1]
+                    text = trimmed.rstrip() + "…"
+            except Exception:
+                pass
+        self.mode_label.configure(text=text)
+
+    def _set_updated_text(self, text: str) -> None:
+        self._updated_text = text
+        self.updated_label.configure(text=text)
+        if self._editor_tier == "tiles":
+            if text.strip():
+                self.updated_label.grid(row=2, column=0, columnspan=3, sticky="w", padx=3, pady=(3, 1))
+            else:
+                self.updated_label.grid_forget()
+
+    def _apply_editor_responsive(self, ew: int) -> None:
+        self._editor_width = ew
+        # Dynamic wraplengths so hints never clip
+        wrap_w = max(200, ew - 64)
+        if hasattr(self, "tags_hint_lbl"):
+            self.tags_hint_lbl.configure(wraplength=wrap_w)
+        if hasattr(self, "sec5_ph_desc"):
+            self.sec5_ph_desc.configure(wraplength=max(200, ew - 84))
+
+        # 1. Right editor toolbar:
+        # - wide (100% screen): 1 single horizontal row (status + date LEFT, all actions RIGHT)
+        # - tiles (50% & 25% screen): symmetrical 2x3 equal-width tiles
+        inner_w = max(120, ew - 24)
+        btns_total_w = (
+            max(60, self.btn_new_case.winfo_reqwidth())
+            + max(60, self.btn_templates.winfo_reqwidth())
+            + max(60, self.btn_duplicate.winfo_reqwidth())
+            + max(60, self.btn_reset.winfo_reqwidth())
+            + max(80, self.btn_save_case.winfo_reqwidth())
+            + 34
+        )
+        tier = "wide" if inner_w >= btns_total_w + 300 else "tiles"
+
+        if tier != self._editor_tier:
+            self._editor_tier = tier
+            for w in (
+                self.mode_label,
+                self.updated_label,
+                self.btn_new_case,
+                self.btn_templates,
+                self.btn_duplicate,
+                self.btn_reset,
+                self.toolbar_sep,
+                self.btn_save_case,
+            ):
+                w.grid_forget()
+            for c in range(8):
+                self.toolbar_grid.columnconfigure(c, weight=0, uniform="")
+            for r in range(3):
+                self.toolbar_grid.rowconfigure(r, weight=0, uniform="")
+
+            if tier == "wide":
+                self.toolbar_card.configure(padx=10, pady=8)
+                self.toolbar_grid.columnconfigure(1, weight=1)
+                self.mode_label.configure(anchor="w", padx=9, pady=4)
+                self.mode_label.grid(row=0, column=0, sticky="w")
+                self.updated_label.grid(row=0, column=1, sticky="ew", padx=(6, 8))
+                self.btn_new_case.grid(row=0, column=2, padx=(0, 5))
+                self.btn_templates.grid(row=0, column=3, padx=(0, 5))
+                self.btn_duplicate.grid(row=0, column=4, padx=(0, 5))
+                self.btn_reset.grid(row=0, column=5, padx=(0, 6))
+                self.toolbar_sep.grid(row=0, column=6, padx=(0, 6))
+                self.btn_save_case.grid(row=0, column=7)
+            else:
+                self.toolbar_card.configure(padx=7, pady=5)
+                for c in range(3):
+                    self.toolbar_grid.columnconfigure(c, weight=1, uniform="tb_tile")
+                for r in range(2):
+                    self.toolbar_grid.rowconfigure(r, weight=1, uniform="tb_row")
+                self.mode_label.configure(anchor="center", padx=6, pady=4)
+                tiles = [
+                    (self.mode_label, 0, 0),
+                    (self.btn_new_case, 0, 1),
+                    (self.btn_save_case, 0, 2),
+                    (self.btn_duplicate, 1, 0),
+                    (self.btn_reset, 1, 1),
+                    (self.btn_templates, 1, 2),
+                ]
+                for w, r, c in tiles:
+                    w.grid(row=r, column=c, sticky="nsew", padx=3, pady=3)
+                if self._updated_text.strip():
+                    self.updated_label.grid(row=2, column=0, columnspan=3, sticky="w", padx=3, pady=(3, 1))
+        self._sync_mode_label_display()
+
+        # 2. Section 1 (Project / Module / Requirement): 3 cols >= 540px, else 2 cols
+        s1_cols = 3 if ew >= 540 else 2
+        if s1_cols != self._sec1_cols and hasattr(self, "_sec1_fields"):
+            self._sec1_cols = s1_cols
+            for lbl, wdg in self._sec1_fields:
+                lbl.grid_forget()
+                wdg.grid_forget()
+            for c in range(3):
+                self.g1b.columnconfigure(c, weight=(1 if c < s1_cols else 0), uniform=("s1" if c < s1_cols else ""))
+            if s1_cols == 3:
+                for idx, (lbl, wdg) in enumerate(self._sec1_fields):
+                    px = (0, 10) if idx < 2 else 0
+                    lbl.grid(row=0, column=idx, sticky="ew", padx=px, pady=(0, 3))
+                    wdg.grid(row=1, column=idx, sticky="ew", padx=px)
+            else:
+                (l0, w0), (l1, w1), (l2, w2) = self._sec1_fields
+                l0.grid(row=0, column=0, sticky="ew", padx=(0, 8), pady=(0, 3))
+                w0.grid(row=1, column=0, sticky="ew", padx=(0, 8))
+                l1.grid(row=0, column=1, sticky="ew", pady=(0, 3))
+                w1.grid(row=1, column=1, sticky="ew")
+                l2.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 3))
+                w2.grid(row=3, column=0, columnspan=2, sticky="ew")
+
+        # 3. Section 2 (8 attributes): 4x2 >= 660px, else 2x4 so labels NEVER clip
+        s2_cols = 4 if ew >= 660 else 2
+        if s2_cols != self._sec2_cols and hasattr(self, "_sec2_fields"):
+            self._sec2_cols = s2_cols
+            for lbl, wdg in self._sec2_fields:
+                lbl.grid_forget()
+                wdg.grid_forget()
+            for c in range(4):
+                self.g2.columnconfigure(c, weight=(1 if c < s2_cols else 0), uniform=("sec2_cols" if c < s2_cols else ""))
+            for idx, (lbl, wdg) in enumerate(self._sec2_fields):
+                r_group, col = divmod(idx, s2_cols)
+                px = (0, 8) if col < (s2_cols - 1) else 0
+                py_top = 0 if r_group == 0 else 10
+                lbl.grid(row=r_group * 2, column=col, sticky="ew", padx=px, pady=(py_top, 3))
+                wdg.grid(row=r_group * 2 + 1, column=col, sticky="ew", padx=px)
+
+        # 3b. Tag checkboxes grid columns: 4 (>=740) -> 3 (>=500) -> 2 (<500)
+        tag_cols = 4 if ew >= 740 else (3 if ew >= 500 else 2)
+        if tag_cols != self._tag_cols and hasattr(self, "tags_checkbox_frame"):
+            self._tag_cols = tag_cols
+            self.render_tag_checkboxes(preserve_scroll=True)
+        elif hasattr(self, "_tags_empty_lbl") and self._tags_empty_lbl.winfo_exists():
+            self._tags_empty_lbl.configure(wraplength=max(180, ew - 84))
+
+        # 4. Section 4 (Test Steps header): single row >= 740px, else stacked FlexWrapBar
+        want_s4_stack = ew < 740
+        if want_s4_stack != self._sec4_stacked and hasattr(self, "steps_ctrl_wrap"):
+            self._sec4_stacked = want_s4_stack
+            self.sec4_title_lbl.pack_forget()
+            self.steps_ctrl_wrap.pack_forget()
+            if want_s4_stack:
+                self.sec4_title_lbl.pack(side="top", anchor="w")
+                self.steps_ctrl_wrap.set_align("left")
+                self.steps_ctrl_wrap.pack(side="top", fill="x", pady=(6, 0))
+            else:
+                self.sec4_title_lbl.pack(side="left")
+                self.steps_ctrl_wrap.set_align("right")
+                self.steps_ctrl_wrap.pack(side="left", fill="x", expand=True, padx=(10, 0))
+            self.steps_ctrl_wrap.after_idle(self.steps_ctrl_wrap.reflow)
 
     def _create_section(
         self,
@@ -871,26 +1096,30 @@ class TestCasesTabView(tk.Frame):
 
         hdr = tk.Frame(card, bg=t["card"])
         hdr.pack(fill="x", pady=(0, 8))
-        tk.Label(hdr, text=title, bg=t["card"], fg=t["text"], font=("Segoe UI", 10, "bold")).pack(side="left")
+        title_lbl = tk.Label(hdr, text=title, bg=t["card"], fg=t["text"], font=("Segoe UI", 10, "bold"))
+        title_lbl.pack(side="left")
 
         if with_steps_controls:
-            ctrl = tk.Frame(hdr, bg=t["card"])
-            ctrl.pack(side="right")
-            tk.Label(ctrl, text="Шагов:", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).pack(
-                side="left", padx=(0, 5)
+            self.sec4_title_lbl = title_lbl
+            self.steps_ctrl_wrap = FlexWrapBar(hdr, bg=t["card"], padx=0, pady=0, gap_x=6, gap_y=4, align="right")
+            self.steps_ctrl_wrap.pack(side="left", fill="x", expand=True, padx=(10, 0))
+            step_cnt_box = tk.Frame(self.steps_ctrl_wrap, bg=t["card"])
+            tk.Label(step_cnt_box, text="Шагов:", bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).pack(
+                side="left", padx=(0, 4)
             )
             self.var_step_count = tk.StringVar(value="1")
             self.spin_steps = ttk.Spinbox(
-                ctrl, from_=1, to=50, width=4, textvariable=self.var_step_count, justify="center"
+                step_cnt_box, from_=1, to=50, width=4, textvariable=self.var_step_count, justify="center"
             )
-            self.spin_steps.pack(side="left", padx=(0, 5))
+            self.spin_steps.pack(side="left", padx=(0, 4))
             self.spin_steps.bind("<Return>", lambda _e: self.apply_step_count())
-            make_pill_button(ctrl, "Применить", self.apply_step_count, padx=8, pady=3).pack(side="left", padx=(0, 6))
+            btn_apply = make_pill_button(step_cnt_box, "Применить", self.apply_step_count, padx=8, pady=3)
+            btn_apply.pack(side="left")
             self.btn_toggle_step_data = make_pill_button(
-                ctrl, "+ Тестовые данные", self.toggle_step_data, padx=9, pady=3
+                self.steps_ctrl_wrap, "+ Тестовые данные", self.toggle_step_data, padx=8, pady=3
             )
-            self.btn_toggle_step_data.pack(side="left", padx=(0, 6))
-            make_pill_button(ctrl, "+ Добавить шаг", self.add_step, padx=9, pady=3).pack(side="left")
+            btn_add_step = make_pill_button(self.steps_ctrl_wrap, "+ Добавить шаг", self.add_step, padx=8, pady=3)
+            self.steps_ctrl_wrap.add_items([step_cnt_box, self.btn_toggle_step_data, btn_add_step])
 
         if with_sec5_toggles:
             toggles = FlexWrapBar(card, bg=t["card"], padx=0, pady=2, gap_x=6, gap_y=4)
@@ -914,6 +1143,44 @@ class TestCasesTabView(tk.Frame):
         tk.Frame(card, bg=t["sep"], height=1).pack(fill="x", pady=(0, 8))
         return card
 
+    def _make_field_pair(
+        self,
+        parent: tk.Misc,
+        label: str,
+        var: tk.StringVar,
+        kind: str = "entry",
+        values: list[str] | None = None,
+    ) -> tuple[tk.Label, tk.Widget]:
+        t = TC_PALETTE
+        lbl = tk.Label(
+            parent,
+            text=label,
+            bg=t["card"],
+            fg=t["text_sec"],
+            font=("Segoe UI", 8),
+            anchor="w",
+            justify="left",
+        )
+        if kind == "combo":
+            wdg: tk.Widget = ttk.Combobox(parent, textvariable=var, values=values or [], state="readonly")
+        else:
+            wdg = ttk.Entry(parent, textvariable=var)
+        return lbl, wdg
+
+    def _on_id_dropdown_selected(self, _event: tk.Event | None = None) -> None:
+        picked = self.var_id.get().strip()
+        if not picked:
+            return
+        existing_ids = [str(tc.get("id", "")).strip() for tc in self.model.cases if tc.get("id")]
+        next_id = increment_case_id(picked, existing_ids)
+        if next_id and next_id != picked:
+            self.var_id.set(next_id)
+            try:
+                self.cb_id.icursor("end")
+            except Exception:
+                pass
+            self.set_status(f"ID автоматически увеличен: {picked} → {next_id} (можно изменить вручную)")
+
     def _labeled_entry(
         self,
         parent: tk.Misc,
@@ -925,8 +1192,8 @@ class TestCasesTabView(tk.Frame):
         pady_top: int = 0,
     ) -> ttk.Entry:
         t = TC_PALETTE
-        tk.Label(parent, text=label, bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8)).grid(
-            row=row, column=col, sticky="w", padx=padx, pady=(pady_top, 3)
+        tk.Label(parent, text=label, bg=t["card"], fg=t["text_sec"], font=("Segoe UI", 8), anchor="w").grid(
+            row=row, column=col, sticky="ew", padx=padx, pady=(pady_top, 3)
         )
         ent = ttk.Entry(parent, textvariable=var)
         ent.grid(row=row + 1, column=col, sticky="ew", padx=padx)
@@ -1263,17 +1530,21 @@ class TestCasesTabView(tk.Frame):
         self.tag_vars.clear()
         all_t = self._visible_tags_list()
         if not all_t:
-            tk.Label(
+            self._tags_empty_lbl = tk.Label(
                 self.tags_checkbox_frame,
                 text="Тегов пока нет — введите тег в поле выше и нажмите «+ Добавить тег»",
                 bg=t["surface"],
                 fg=t["text_muted"],
                 font=("Segoe UI", 8, "italic"),
-            ).pack(anchor="w")
+                justify="left",
+                anchor="w",
+                wraplength=max(180, getattr(self, "_editor_width", 560) - 84),
+            )
+            self._tags_empty_lbl.pack(fill="x", anchor="w")
             return
-        cols = 5
-        for c in range(cols):
-            self.tags_checkbox_frame.columnconfigure(c, weight=1)
+        cols = max(2, getattr(self, "_tag_cols", 4))
+        for c in range(5):
+            self.tags_checkbox_frame.columnconfigure(c, weight=(1 if c < cols else 0))
         for idx, tg in enumerate(all_t):
             r, c = divmod(idx, cols)
             bv = tk.BooleanVar(value=(tg in self.selected_tags))
@@ -1631,7 +1902,7 @@ class TestCasesTabView(tk.Frame):
         tc["updated_at"] = now_formatted()
         if self.selected_uid == uid:
             self.var_status.set(new_status)
-            self.updated_label.configure(text=f"Обновлён: {tc['updated_at']}")
+            self._set_updated_text(f"Обновлён: {tc['updated_at']}")
         self.render_case_list()
         self.set_status(f"Статус кейса {tc.get('id', '')} → {new_status}")
 
@@ -1695,9 +1966,12 @@ class TestCasesTabView(tk.Frame):
             self._update_section5_layout(preserve_scroll=False)
 
             cid = tc.get("id", "")
-            self.mode_label.configure(text=f"Редактирование: {cid}" if cid else "Новый тест-кейс")
+            self._set_mode_text(
+                f"Редактирование: {cid}" if cid else "Новый тест-кейс",
+                f"Кейс: {cid}" if cid else "Новый тест-кейс",
+            )
             upd = tc.get("updated_at", "")
-            self.updated_label.configure(text=f"Обновлён: {upd}" if upd else "")
+            self._set_updated_text(f"Обновлён: {upd}" if upd else "")
         finally:
             self._loading_form = False
 
@@ -1792,7 +2066,7 @@ class TestCasesTabView(tk.Frame):
             "updated_at": "",
         }
         self.fill_form(blank)
-        self.mode_label.configure(text="Новый тест-кейс")
+        self._set_mode_text("Новый тест-кейс")
         if not silent:
             self.set_status("Создание нового тест-кейса")
 
@@ -1821,8 +2095,8 @@ class TestCasesTabView(tk.Frame):
         self.model.collect_all_tags()
         self.render_tag_checkboxes(preserve_scroll=True)
         self.render_case_list()
-        self.mode_label.configure(text=f"Редактирование: {data['id']}")
-        self.updated_label.configure(text=f"Обновлён: {data['updated_at']}")
+        self._set_mode_text(f"Редактирование: {data['id']}", f"Кейс: {data['id']}")
+        self._set_updated_text(f"Обновлён: {data['updated_at']}")
         if not silent:
             self.set_status(f"Тест-кейс {data['id']} сохранён в наборе")
         return True
@@ -1927,7 +2201,8 @@ class TestCasesTabView(tk.Frame):
             if tg not in self.model.all_tags and tg not in self.pending_tags:
                 self.pending_tags.append(tg)
         self.fill_form(filled)
-        self.mode_label.configure(text=f"Шаблон: {tpl.get('name', '')}")
+        tpl_name = tpl.get("name", "")
+        self._set_mode_text(f"Шаблон: {tpl_name}", tpl_name or "Шаблон")
         self.set_status(f"Применён шаблон «{tpl.get('name', '')}»")
 
     def save_current_as_template(self) -> None:

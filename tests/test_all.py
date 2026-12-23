@@ -364,5 +364,17 @@ class TestQAStudioV2(unittest.TestCase):
             self.assertFalse(tracker.is_occupied_by_other("tab_1", new_p))
 
 
+
+    def test_v30_increment_case_id(self) -> None:
+        from models.test_cases import increment_case_id
+
+        self.assertEqual(increment_case_id("TC-001", ["TC-001"]), "TC-002")
+        self.assertEqual(increment_case_id("TC-001", ["TC-001", "TC-002"]), "TC-003")
+        self.assertEqual(increment_case_id("AUTH-09", ["AUTH-09"]), "AUTH-10")
+        self.assertEqual(increment_case_id("5", ["5"]), "6")
+        self.assertEqual(increment_case_id("LOGIN", ["LOGIN"]), "LOGIN-2")
+        self.assertEqual(increment_case_id("LOGIN", ["LOGIN", "LOGIN-2"]), "LOGIN-3")
+
+
 if __name__ == "__main__":
     unittest.main()

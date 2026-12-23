@@ -205,6 +205,10 @@ class FlexWrapBar(tk.Frame):
         self.after_idle(self.reflow)
         return sep
 
+    def set_align(self, align: str) -> None:
+        self._align = align
+        self.after_idle(self.reflow)
+
     def _on_configure(self, event: tk.Event) -> None:
         w = int(getattr(event, "width", 0))
         if w > 10 and abs(w - self._last_width) >= 3:
@@ -218,7 +222,18 @@ class FlexWrapBar(tk.Frame):
         except Exception:
             pass
         if avail_w <= 20:
+            avail_w = self.winfo_width()
+        if avail_w <= 20:
+            try:
+                mw = self.master.winfo_width()
+                if mw > 20:
+                    avail_w = mw
+            except Exception:
+                pass
+        if avail_w <= 20:
             avail_w = 960
+        else:
+            self._last_width = avail_w
 
         rows: list[list[tuple[tk.Widget, bool, int, int]]] = []
         cur_row: list[tuple[tk.Widget, bool, int, int]] = []

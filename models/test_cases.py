@@ -384,6 +384,38 @@ def now_formatted() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+
+def increment_case_id(selected_id: str, existing_ids: list[str] | set[str] = ()) -> str:
+    """Increment the trailing number of a selected test-case ID by 1, skipping
+    already-existing IDs in the suite while preserving zero-padding width.
+    Examples:
+        TC-001 (existing: TC-001) -> TC-002
+        TC-001 (existing: TC-001, TC-002) -> TC-003
+        AUTH-09 -> AUTH-10
+        LOGIN -> LOGIN-2
+    """
+    raw = str(selected_id or "").strip()
+    if not raw:
+        return ""
+    used = {str(x).strip() for x in existing_ids if str(x).strip()}
+    m = re.match(r"^(.*?)(\d+)$", raw)
+    if m:
+        prefix, num_str = m.group(1), m.group(2)
+        width = len(num_str)
+        n = int(num_str) + 1
+        while True:
+            cand = f"{prefix}{n:0{width}d}"
+            if cand not in used:
+                return cand
+            n += 1
+    n = 2
+    while True:
+        cand = f"{raw}-{n}"
+        if cand not in used:
+            return cand
+        n += 1
+
+
 def parse_csv_items(text: str) -> list:
     """Разбивает строку через запятую на список уникальных непустых значений с сохранением порядка."""
     seen = set()
