@@ -55,7 +55,13 @@
    - Все `.ps1` и `.iss` — строго **UTF-8 с BOM + CRLF**.
 
 ## 3. Команды проверки и сборки
-Перед завершением любой задачи агент обязан выполнить:
+Перед завершением любой задачи агент обязан выполнить единую проверку:
+```powershell
+python scripts\check_all.py
+```
+(или `.\check.bat` — проверяет синтаксис всех `.py`, кодировки `.bat`/`.ps1`/`.iss` и запускает все тесты из `tests/`).
+
+Отдельные команды проверки:
 ```powershell
 python -m py_compile main.py models\*.py ui\*.py tests\*.py
 python -m unittest discover -s tests -v
