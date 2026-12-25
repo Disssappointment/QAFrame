@@ -1,5 +1,6 @@
 # QAFrame — Инструкции для AI-агентов (T3 Code / Claude Code / Codex)
 
+<<<<<<< HEAD
 ## 0. Главное правило работы (строго обязательно)
 Перед выполнением **любого** изменения файлов агент обязан согласовывать каждый шаг с пользователем:
 - Никогда не редактировать код молча и не объединять несколько крупных этапов в один шаг.
@@ -30,6 +31,28 @@
 - `tests/test_all.py` — модульные тесты (`unittest`).
 - `INSTALL.bat` / `install_and_build.ps1` / `quick_install.bat` / `quick_install.ps1` / `installer/QAStudio.iss` — автосборка `QAFrame.exe` и установщика `QAFrame_Setup.exe`.
 
+=======
+## 1. О проекте
+**QAFrame (v3.0.0)** — десктопное Windows-приложение на русском языке для QA-инженеров (Python 3.10+ / Tkinter / `openpyxl` / PyInstaller / Inno Setup) с интерфейсом и отсоединяемыми вкладками в стиле Google Chrome.
+
+Подробные спецификации и дорожная карта: [`docs/ROADMAP_AND_SPECS.md`](docs/ROADMAP_AND_SPECS.md).
+
+### Структура проекта
+- `main.py` — точка входа.
+- `ui/app.py` — главное окно `QAStudioApp`, Chrome-шапка, навигация, зум, Undo/Redo, прямое сохранение (`Ctrl+S`), переименование файла по заголовку набора, защита эталонного файла.
+- `ui/chrome_tabs.py` — панель вкладок в стиле Chrome (перетаскивание, дублирование, открепление в отдельное окно).
+- `ui/new_tab_view.py` — адаптивный стартовый экран выбора рабочей области (4 → 2 → 1 колонка).
+- `ui/theme.py` — палитра `CHROME`, `FlexWrapBar`, `make_pill_button`, `center_window_on_parent`, `scaled_pt`.
+- `models/workspace_io.py` — сохранение/восстановление сессии (`%LOCALAPPDATA%\QAFrame\session.json`), пользовательских настроек (`settings.json`), `FileReferenceTracker` (эталон файлов) и `sanitize_filename_stem`.
+- **4 рабочие области:**
+  1. `models/decision_table.py` + `ui/decision_tab.py` — Таблица принятия решений (Decision Table).
+  2. `models/ep_bva.py` + `ui/ep_bva_tab.py` — Классы эквивалентности + Граничные значения (EP + BVA).
+  3. `models/pairwise.py` + `ui/pairwise_tab.py` — Попарное тестирование (Pairwise / All-Pairs).
+  4. `models/test_cases.py` + `ui/test_cases_tab.py` — Написание тест-кейсов (Test Case Studio).
+- `tests/test_all.py` — модульные тесты (`unittest`).
+- `INSTALL.bat` / `install_and_build.ps1` / `quick_install.bat` / `quick_install.ps1` / `installer/QAStudio.iss` — автосборка `QAFrame.exe` и установщика `QAFrame_Setup.exe`.
+
+>>>>>>> 5f04e938a092a6d542bf7cff40b953fec771cfaa
 ## 2. Незыблемые правила и инварианты
 1. **Пустые новые вкладки:** все 4 рабочие области при создании через «Новая вкладка» открываются **полностью пустыми** (никаких демо-строк; готовые примеры находятся только в меню «Шаблоны ▾»).
 2. **Брендинг и пути:** приложение называется `QAFrame`, exe — `QAFrame.exe`, инсталлятор — `QAFrame_Setup.exe`, данные пользователя хранятся в `%LOCALAPPDATA%\QAFrame` (сохраняя `session.json` и `settings.json` при обновлениях).
@@ -55,6 +78,7 @@
    - Все `.ps1` и `.iss` — строго **UTF-8 с BOM + CRLF**.
 
 ## 3. Команды проверки и сборки
+<<<<<<< HEAD
 Перед завершением любой задачи агент обязан выполнить единую проверку:
 ```powershell
 python scripts\check_all.py
@@ -62,6 +86,9 @@ python scripts\check_all.py
 (или `.\check.bat` — проверяет синтаксис всех `.py`, кодировки `.bat`/`.ps1`/`.iss` и запускает все тесты из `tests/`).
 
 Отдельные команды проверки:
+=======
+Перед завершением любой задачи агент обязан выполнить:
+>>>>>>> 5f04e938a092a6d542bf7cff40b953fec771cfaa
 ```powershell
 python -m py_compile main.py models\*.py ui\*.py tests\*.py
 python -m unittest discover -s tests -v
