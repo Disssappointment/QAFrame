@@ -39,6 +39,7 @@ from models.workspace_io import (
     serialize_tab,
 )
 from ui.chrome_tabs import ChromeTabBar
+from ui.clipboard_hotkeys import handle_clipboard_ctrl_key, install_select_all_class_bindings
 from ui.decision_tab import DecisionTableTabView
 from ui.ep_bva_tab import EPBVATabView
 from ui.new_tab_view import NewTabView
@@ -159,6 +160,8 @@ class DetachedTabWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _on_detached_ctrl_key(self, event: tk.Event) -> str | None:
+        if handle_clipboard_ctrl_key(event) == "break":
+            return "break"
         ks = (event.keysym or "").lower()
         kc = getattr(event, "keycode", 0)
         shift = bool(event.state & 0x0001)
@@ -340,6 +343,7 @@ class QAStudioApp(tk.Tk):
 
     def _bind_shortcuts(self) -> None:
         # Layout-independent Ctrl shortcuts (works on both RU and EN Windows keyboard layouts!)
+        install_select_all_class_bindings(self)
         self.bind_all("<Control-KeyPress>", self._on_ctrl_keypress)
         self.bind_all("<Control-MouseWheel>", self._on_ctrl_wheel)
         self.bind_all("<MouseWheel>", self._on_plain_wheel)
@@ -347,6 +351,8 @@ class QAStudioApp(tk.Tk):
         self.bind_all("<Control-Button-5>", lambda _e: self.change_zoom(-0.1))
 
     def _on_ctrl_keypress(self, event: tk.Event) -> str | None:
+        if handle_clipboard_ctrl_key(event) == "break":
+            return "break"
         ks = (event.keysym or "").lower()
         kc = getattr(event, "keycode", 0)
         shift = bool(event.state & 0x0001)
